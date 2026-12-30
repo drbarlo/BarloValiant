@@ -503,7 +503,7 @@ void BarloValiantAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (juce::Colour (0xfff7e3b2));
     g.setFont (juce::Font (juce::FontOptions (16.8f, juce::Font::bold)));
-    g.drawText ("DR. BARLO  VALIANT  v1.1", 28, 14, 240, 40, juce::Justification::centredLeft);
+    g.drawText ("DR. BARLO  VALIANT  v1.2", 28, 14, 240, 40, juce::Justification::centredLeft);
 
     const auto vSpec = getValiantVoltages (tubeType, highVolt);
     const juce::String tubeName = (tubeType == 0) ? "EL84" : ((tubeType == 1) ? "5881" : "EL34");
@@ -611,7 +611,8 @@ void BarloValiantAudioProcessorEditor::paint (juce::Graphics& g)
                           : "3-STAGE CLASSIC 2204 -> 10k COLD CLIP -> DC-CF",
                 juce::Rectangle<float> (c2Box.getX(), c2Box.getY() + 6.0f, c2Box.getWidth(), 14.0f), juce::Justification::centred);
     g.setColour (juce::Colour (0xffa8b0bc).withAlpha (ch2A));
-    g.drawText ("MARSHALL 33k/500pF TMB  |  GENTLE ~84 Hz SUB TRIM",
+    g.drawText (fourStage ? "MARSHALL 33k/500pF TMB  |  125/110 Hz SOLO TRIM"
+                          : "MARSHALL 33k/500pF TMB  |  65 Hz CLASSIC SUB TRIM",
                 juce::Rectangle<float> (c2Box.getX(), c2Box.getY() + 23.0f, c2Box.getWidth(), 14.0f), juce::Justification::centred);
 
     // --- BAY 3: POWER & VOLTAGE TELEMETRY ---

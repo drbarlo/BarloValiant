@@ -5,7 +5,7 @@
 #include <algorithm>
 
 /**
- * Dr. Barlo Valiant v1.1 - Pure Algorithmic White-Box Dual-Channel Boutique British Tube Amp
+ * Dr. Barlo Valiant v1.2 - Pure Algorithmic White-Box Dual-Channel Boutique British Tube Amp
  *
  * Signal Flow:
  *   INPUT -> [OPT PRE: GE-7] -> [OPT PRE: 666 Hz SPLIT SHELF]
@@ -410,27 +410,27 @@ public:
                 s = brightShelf.processHighShelf (s, brightFc, brightDb, fs);
         }
 
-        // --- OPTIONAL STAGE 2 (V1b): 4-STAGE SOLO CASCADE (1.5k / 1 uF) ---
+        // --- OPTIONAL STAGE 2 (V1b): 4-STAGE SOLO CASCADE (RECALIBRATED v1.2 FOR MASTER=10 CLARITY) ---
         if (fourStage)
         {
-            // Full body coupling (22 nF -> ~32 Hz) so upper-fret solos stay thick & violin-like!
-            s = v1bHp.processHP (s, 32.0f, fs);
-            const float v1bIn = s * 2.55f;
-            const float v1bShift = v1bBiasLp.processLP (std::max (0.0f, v1bIn - 1.0f * railScale), 38.0f, fs) * 0.25f;
-            s = v1bDcHp.processHP (tubeAsym (v1bIn - v1bShift, 1.20f * railScale, 1.52f * railScale), 28.0f, fs);
+            // Gentle 1-pole 125 Hz pre-V1b trim removes low-string flub/IMD smear while keeping 250-400 Hz solo warmth!
+            s = v1bHp.processHP (s, 125.0f, fs);
+            const float v1bIn = s * 2.25f;
+            const float v1bShift = v1bBiasLp.processLP (std::max (0.0f, v1bIn - 1.05f * railScale), 55.0f, fs) * 0.08f;
+            s = v1bDcHp.processHP (tubeAsym (v1bIn - v1bShift, 1.32f * railScale, 1.65f * railScale), 28.0f, fs);
         }
         else
         {
-            // Classic 3-stage 2204 push (level-calibrated so switching 3 <-> 4 changes density, not volume blast!)
+            // Classic 3-stage 2204 push (BIT-EXACT UNCHANGED FROM v1.1!)
             s *= 1.48f;
         }
 
-        // --- GENTLE SOLO SUB-BASS TRIM BEFORE 10k COLD CLIPPER (~82 Hz, keeps 150-400 Hz solo meat intact!) ---
-        s = soloSubHp.processHP (s, fourStage ? 84.0f : 65.0f, fs);
+        // --- GENTLE SOLO SUB-BASS TRIM BEFORE 10k COLD CLIPPER (65 Hz on 3-STG, 110 Hz on 4-STG) ---
+        s = soloSubHp.processHP (s, fourStage ? 110.0f : 65.0f, fs);
 
         // --- STAGE 3 (V2a): AUTHENTIC 10k UNBYPASSED COLD CLIPPER (THE 2204 HEART!) ---
-        // Cold bias clips negative half-cycle early & stiffly while positive half breathes -> throaty Marshall growl!
-        const float coldIn = s * (fourStage ? 2.65f : 2.35f);
+        // Recalibrated inter-stage divider on 4-STG (2.50x) adds singing lead sustain without square-wave mush!
+        const float coldIn = s * (fourStage ? 2.50f : 2.35f);
         constexpr float kColdOffset = 0.28f;
         const float cPos = 1.42f * railScale;
         const float cNeg = 0.78f * railScale; // Tight negative cold-cutoff!
@@ -472,8 +472,8 @@ public:
         toned       = tmbMid.processPeak       (toned,  580.0f, 0.72f, midDb, fs);
         toned       = tmbTreb.processHighShelf (toned,  2750.0f, trebDb, fs);
 
-        // Calibrated output match to CH1 EF86 so channel switching stays balanced
-        return toned * 0.82f;
+        // Calibrated output match: 3-STG untouched (0.82f); 4-STG gently trimmed (0.77f) so MASTER=10 stays open!
+        return toned * (fourStage ? 0.77f : 0.82f);
     }
 
 private:
