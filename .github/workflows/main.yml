@@ -1,0 +1,33 @@
+name: Build Barlo Valiant (Windows 64-bit VST3)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (64-bit Windows)
+        run: cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3 Plugin
+        run: cmake --build build --config Release --target BarloValiant_VST3 --parallel
+
+      - name: Stage clean VST3 bundle (exclude .lib/.exp artifacts)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse -Force "build/BarloValiant_artefacts/Release/VST3/Barlo Valiant.vst3" "dist/"
+
+      - name: Upload Windows 64-bit VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarloValiant-Windows-x64-VST3
+          path: dist
+          if-no-files-found: error
