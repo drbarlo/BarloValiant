@@ -5,15 +5,16 @@
 #include <algorithm>
 
 /**
- * Dr. Barlo Valiant v1.0 - Pure Algorithmic White-Box Dual-Channel Boutique British Tube Amp
+ * Dr. Barlo Valiant v1.1 - Pure Algorithmic White-Box Dual-Channel Boutique British Tube Amp
  *
  * Signal Flow:
- *   INPUT -> [CH1: EF86 PENTODE + 6-POS ROTARY (NO TMB)  |  CH2: 2204 3/4-STAGE CASCADE + 10k COLD CLIPPER + DC-CF + 33k/500pF TMB]
+ *   INPUT -> [OPT PRE: GE-7] -> [OPT PRE: 666 Hz SPLIT SHELF]
+ *         -> [CH1: EF86 PENTODE + 6-POS ROTARY (NO TMB)  |  CH2: 2204 3/4-STAGE CASCADE + 10k COLD CLIPPER + DC-CF + 33k/500pF TMB]
  *         -> [PRE-PI MASTER] -> [LTP PHASE INVERTER + HI-CUT]
  *         -> [SS RECTIFIER + CATHODE-BIAS POWER STAGE: EL84 (1974 OT) / 5881 (JTM45 OT) / EL34 (PLEXI OT)]
  *         -> [B+ TAP: VINTAGE / HIGH (affects both Power & Preamp B+ clarity/liveliness/headroom!)]
  *         -> [NFB: OFF / LIGHT (~4 dB loop)]
- *         -> [POST-AMP GE-7 7-BAND EQ + 666 Hz COMPLEMENTARY SPLIT SHELF] -> [OUT LVL]
+ *         -> [OPT POST: GE-7] -> [OPT POST: 666 Hz SPLIT SHELF] -> [OUT LVL]
  *
  * Calibrated Physical SS + Cathode-Bias B+ Rails (Idle -> Loaded / Effective Va-k / Preamp Rail):
  *   EL84 (1974 OT, 8k):
@@ -660,11 +661,15 @@ private:
 };
 
 // =============================================================================
-// POST-AMP 7-BAND GE-7 GRAPHIC EQ + 666 Hz COMPLEMENTARY SPLIT SHELF (DR. BARLO SIGNATURE)
+// INDEPENDENT 7-BAND GE-7 GRAPHIC EQ (OFF / PRE / POST)
 // =============================================================================
-class ValiantPostEQ
+class ValiantGE7
 {
 public:
+    static constexpr int kModeOff  = 0;
+    static constexpr int kModePre  = 1;
+    static constexpr int kModePost = 2;
+
     static constexpr std::array<float, 7> kGe7Freqs = {
         100.0f, 200.0f, 400.0f, 800.0f, 1600.0f, 3200.0f, 6400.0f
     };
@@ -672,6 +677,43 @@ public:
     void prepare (double sampleRate) noexcept
     {
         fs = static_cast<float> (std::max (sampleRate, 8000.0));
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        for (auto& b : ge7Bands)
+            b.reset();
+    }
+
+    inline float process (float x, const std::array<float, 7>& ge7Db) noexcept
+    {
+        float y = x;
+        for (size_t i = 0; i < 7; ++i)
+        {
+            if (std::abs (ge7Db[i]) >= 0.01f)
+                y = ge7Bands[i].processPeak (y, kGe7Freqs[i], 1.42f, ge7Db[i], fs);
+        }
+        return y;
+    }
+
+private:
+    float fs = 88200.0f;
+    std::array<ValiantSVF, 7> ge7Bands;
+};
+
+// =============================================================================
+// INDEPENDENT 666 Hz COMPLEMENTARY BUTTERWORTH SPLIT SHELF (OFF / PRE / POST)
+// =============================================================================
+class ValiantShelf666
+{
+public:
+    static constexpr int kModeOff  = 0;
+    static constexpr int kModePre  = 1;
+    static constexpr int kModePost = 2;
+
+    void prepare (double sampleRate) noexcept
+    {
         constexpr double kPi = 3.14159265358979323846;
         const double clampedFs = std::max (sampleRate, 8000.0);
         g666 = std::tan (kPi * std::min (666.0, clampedFs * 0.45) / clampedFs);
@@ -680,29 +722,17 @@ public:
 
     void reset() noexcept
     {
-        for (auto& b : ge7Bands)
-            b.reset();
         loIc1 = 0.0; loIc2 = 0.0;
         hiIc1 = 0.0; hiIc2 = 0.0;
     }
 
-    inline float process (float x,
-                          const std::array<float, 7>& ge7Db,
-                          float shelfLowDb,
-                          float shelfHighDb) noexcept
+    inline float process (float x, float shelfLowDb, float shelfHighDb) noexcept
     {
-        float y = x;
-        for (size_t i = 0; i < 7; ++i)
-        {
-            if (std::abs (ge7Db[i]) >= 0.01f)
-                y = ge7Bands[i].processPeak (y, kGe7Freqs[i], 1.42f, ge7Db[i], fs);
-        }
-
         if (std::abs (shelfLowDb) < 0.01f && std::abs (shelfHighDb) < 0.01f)
-            return y;
+            return x;
 
         constexpr double k = 1.4142135623730950488;
-        double yd = static_cast<double> (y);
+        double yd = static_cast<double> (x);
 
         if (std::abs (shelfLowDb) >= 0.01f)
         {
@@ -738,11 +768,9 @@ public:
     }
 
 private:
-    float fs = 88200.0f;
     double g666 = 0.02;
     double loIc1 = 0.0, loIc2 = 0.0;
     double hiIc1 = 0.0, hiIc2 = 0.0;
-    std::array<ValiantSVF, 7> ge7Bands;
 };
 
 struct ValiantChannelEngine
@@ -750,14 +778,16 @@ struct ValiantChannelEngine
     ValiantEF86Channel ef86;
     Valiant2204Channel ch2204;
     ValiantPowerStage  power;
-    ValiantPostEQ      postEq;
+    ValiantGE7         ge7;
+    ValiantShelf666    shelf666;
 
     void prepare (double sampleRate) noexcept
     {
         ef86.prepare (sampleRate);
         ch2204.prepare (sampleRate);
         power.prepare (sampleRate);
-        postEq.prepare (sampleRate);
+        ge7.prepare (sampleRate);
+        shelf666.prepare (sampleRate);
     }
 
     void reset() noexcept
@@ -765,6 +795,7 @@ struct ValiantChannelEngine
         ef86.reset();
         ch2204.reset();
         power.reset();
-        postEq.reset();
+        ge7.reset();
+        shelf666.reset();
     }
 };

@@ -70,8 +70,9 @@ private:
     std::atomic<float>* hiCutParam     = nullptr; // 0..10
     std::atomic<float>* outDbParam     = nullptr; // -18..+12 dB
 
-    // Post-Amp GE-7 + 666 Hz Split Shelf
-    std::atomic<float>* eqInParam      = nullptr;
+    // Independent GE-7 & 666 Hz Split Shelf (each OFF / PRE / POST)
+    std::atomic<float>* ge7ModeParam   = nullptr; // 0=OFF, 1=PRE, 2=POST
+    std::atomic<float>* shelfModeParam = nullptr; // 0=OFF, 1=PRE, 2=POST
     std::array<std::atomic<float>*, 7> ge7Params {};
     std::atomic<float>* shelfLowParam  = nullptr; // -12..+12 dB
     std::atomic<float>* shelfHighParam = nullptr; // -12..+12 dB
@@ -100,11 +101,13 @@ private:
     std::array<std::array<ValiantChannelEngine, 2>, 3> engines;
     std::array<double, 3> osRates { 88200.0, 176400.0, 352800.0 };
 
-    int  activeOsIndex = 0;
-    int  lastChannel   = 1;
-    int  lastTubeType  = 2;
-    bool lastHighVolt  = false;
-    bool lastNfbLight  = true;
+    int  activeOsIndex  = 0;
+    int  lastChannel    = 1;
+    int  lastTubeType   = 2;
+    bool lastHighVolt   = false;
+    bool lastNfbLight   = true;
+    int  lastGe7Mode    = 2;
+    int  lastShelfMode  = 2;
 
     juce::AudioBuffer<float> dryBuffer;
     std::atomic<float> outPeakAtomic { 0.0f };

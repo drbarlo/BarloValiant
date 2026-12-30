@@ -45,7 +45,8 @@ private:
     void configureEqSlider (juce::Slider& slider);
     void stylePillButton (juce::TextButton& btn, juce::Colour onBg, juce::Colour onText = juce::Colours::white);
     void syncFromParams();
-    void resetEqFlat();
+    void resetGe7Flat();
+    void resetShelfFlat();
 
     BarloValiantAudioProcessor& audioProcessor;
     ValiantLookAndFeel lnf;
@@ -86,10 +87,18 @@ private:
     juce::Slider hiCutKnob;
     juce::Slider outKnob;
 
-    // Bottom Bay: Post-Amp GE-7 + 666 Hz Split Shelf
-    juce::TextButton eqInBtn   { "IN" };
-    juce::TextButton eqFlatBtn { "EQ FLAT" };
+    // Independent Bottom Sub-Bay A: GE-7 Graphic EQ (OFF / PRE / POST + FLAT)
+    juce::TextButton ge7OffBtn  { "OFF" };
+    juce::TextButton ge7PreBtn  { "PRE" };
+    juce::TextButton ge7PostBtn { "POST" };
+    juce::TextButton ge7FlatBtn { "FLAT" };
     std::array<juce::Slider, 7> ge7Sliders;
+
+    // Independent Bottom Sub-Bay B: 666 Hz Complementary Split Shelf (OFF / PRE / POST + FLAT)
+    juce::TextButton shOffBtn   { "OFF" };
+    juce::TextButton shPreBtn   { "PRE" };
+    juce::TextButton shPostBtn  { "POST" };
+    juce::TextButton shFlatBtn  { "FLAT" };
     juce::Slider shelfLowSlider;
     juce::Slider shelfHighSlider;
 
@@ -115,7 +124,8 @@ private:
     int   tubeType   = 2;
     bool  highVolt   = false;
     bool  nfbLight   = true;
-    bool  eqIn       = true;
+    int   ge7Mode    = 2; // 0=OFF, 1=PRE, 2=POST
+    int   shelfMode  = 2; // 0=OFF, 1=PRE, 2=POST
     bool  isActive   = true;
     int   osMode     = 0;
     bool  autoHq     = true;

@@ -25,7 +25,8 @@ BarloValiantAudioProcessor::BarloValiantAudioProcessor()
     hiCutParam     = apvts.getRawParameterValue ("hiCut");
     outDbParam     = apvts.getRawParameterValue ("outDb");
 
-    eqInParam      = apvts.getRawParameterValue ("eqIn");
+    ge7ModeParam   = apvts.getRawParameterValue ("ge7Mode");
+    shelfModeParam = apvts.getRawParameterValue ("shelfMode");
     static constexpr std::array<const char*, 7> kGeIds = {
         "ge100", "ge200", "ge400", "ge800", "ge1600", "ge3200", "ge6400"
     };
@@ -49,7 +50,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BarloValiantAudioProcessor::
         juce::ParameterID ("channel", 1),
         "Amp Channel",
         juce::StringArray { "CH1 EF86", "CH2 2204 CASCADE" },
-        1)); // Default: CH2 2204 CASCADE
+        1));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID ("efVol", 1), "EF86 Volume",
@@ -59,7 +60,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BarloValiantAudioProcessor::
         juce::ParameterID ("efRotary", 1),
         "EF86 Bass Rotary",
         juce::StringArray { "500 pF", "1 nF", "2.2 nF", "4.7 nF", "10 nF", "22 nF" },
-        2)); // Default: 2.2 nF (~106 Hz sweet spot)
+        2));
 
     // CH2 2204 Cascade
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
@@ -70,13 +71,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout BarloValiantAudioProcessor::
         juce::ParameterID ("stages", 1),
         "Cascade Stages",
         juce::StringArray { "3 STAGE", "4 STAGE" },
-        1)); // Default: 4 STAGE solo cascade
+        1));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID ("bright", 1),
         "Bright Cap",
         juce::StringArray { "OFF", "250 pF", "1 nF" },
-        1)); // Default: 250 pF
+        1));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID ("bass", 1), "Bass",
@@ -95,19 +96,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout BarloValiantAudioProcessor::
         juce::ParameterID ("tubeType", 1),
         "Power Tubes & OT",
         juce::StringArray { "EL84 (1974 OT)", "5881 (JTM45 OT)", "EL34 (PLEXI OT)" },
-        2)); // Default: EL34 (Plexi OT)
+        2));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID ("bplusTap", 1),
         "B+ Voltage Tap",
         juce::StringArray { "VINTAGE", "HIGH" },
-        0)); // Default: VINTAGE
+        0));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID ("nfbMode", 1),
         "Negative Feedback",
         juce::StringArray { "OFF", "LIGHT" },
-        1)); // Default: LIGHT (~4 dB)
+        1));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID ("master", 1), "Master Volume",
@@ -122,9 +123,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout BarloValiantAudioProcessor::
         juce::NormalisableRange<float> (-18.0f, 12.0f, 0.1f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("dB")));
 
-    // Post-Amp GE-7 + 666 Hz Split Shelf
-    params.push_back (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID ("eqIn", 1), "Post EQ In", true));
+    // Independent GE-7 & 666 Hz Split Shelf Routing (OFF / PRE / POST)
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID ("ge7Mode", 1),
+        "GE-7 Routing",
+        juce::StringArray { "OFF", "PRE", "POST" },
+        2)); // Default: POST
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID ("shelfMode", 1),
+        "666 Hz Shelf Routing",
+        juce::StringArray { "OFF", "PRE", "POST" },
+        2)); // Default: POST
 
     static constexpr std::array<const char*, 7> kGeIds = {
         "ge100", "ge200", "ge400", "ge800", "ge1600", "ge3200", "ge6400"
@@ -247,10 +257,12 @@ void BarloValiantAudioProcessor::prepareToPlay (double sampleRate, int samplesPe
     if (autoHqParam->load() > 0.5f && isNonRealtime())
         activeOsIndex = 2;
 
-    lastChannel  = juce::jlimit (0, 1, static_cast<int> (std::round (channelParam->load())));
-    lastTubeType = juce::jlimit (0, 2, static_cast<int> (std::round (tubeTypeParam->load())));
-    lastHighVolt = (bplusTapParam->load() > 0.5f);
-    lastNfbLight = (nfbModeParam->load() > 0.5f);
+    lastChannel   = juce::jlimit (0, 1, static_cast<int> (std::round (channelParam->load())));
+    lastTubeType  = juce::jlimit (0, 2, static_cast<int> (std::round (tubeTypeParam->load())));
+    lastHighVolt  = (bplusTapParam->load() > 0.5f);
+    lastNfbLight  = (nfbModeParam->load() > 0.5f);
+    lastGe7Mode   = juce::jlimit (0, 2, static_cast<int> (std::round (ge7ModeParam->load())));
+    lastShelfMode = juce::jlimit (0, 2, static_cast<int> (std::round (shelfModeParam->load())));
 
     resetSmoothersForRate (osRates[static_cast<size_t> (activeOsIndex)]);
 
@@ -309,7 +321,8 @@ void BarloValiantAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const int  tubeType  = juce::jlimit (0, 2, static_cast<int> (std::round (tubeTypeParam->load())));
     const bool highVolt  = (bplusTapParam->load() > 0.5f);
     const bool nfbLight  = (nfbModeParam->load() > 0.5f);
-    const bool eqIn      = (eqInParam->load() > 0.5f);
+    const int  ge7Mode   = juce::jlimit (0, 2, static_cast<int> (std::round (ge7ModeParam->load())));
+    const int  shelfMode = juce::jlimit (0, 2, static_cast<int> (std::round (shelfModeParam->load())));
     const bool isActive  = (activeParam->load() > 0.5f);
 
     auto& activeOs  = *oversamplers[static_cast<size_t> (activeOsIndex)];
@@ -323,6 +336,20 @@ void BarloValiantAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         lastTubeType = tubeType;
         lastHighVolt = highVolt;
         lastNfbLight = nfbLight;
+    }
+
+    if (ge7Mode != lastGe7Mode)
+    {
+        for (int c = 0; c < 2; ++c)
+            activeEng[static_cast<size_t> (c)].ge7.reset();
+        lastGe7Mode = ge7Mode;
+    }
+
+    if (shelfMode != lastShelfMode)
+    {
+        for (int c = 0; c < 2; ++c)
+            activeEng[static_cast<size_t> (c)].shelf666.reset();
+        lastShelfMode = shelfMode;
     }
 
     const auto vSpec = getValiantVoltages (tubeType, highVolt);
@@ -380,14 +407,25 @@ void BarloValiantAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             auto& eng = activeEng[static_cast<size_t> (c)];
 
             float sig = p[s];
+
+            // PRE EQ Blocks (independent routing!)
+            if (ge7Mode == ValiantGE7::kModePre)
+                sig = eng.ge7.process (sig, ge7Db);
+            if (shelfMode == ValiantShelf666::kModePre)
+                sig = eng.shelf666.process (sig, shLo, shHi);
+
+            // Preamp & Power Stage
             sig = (channel == 0)
                 ? eng.ef86.process (sig, efVol, efRotary, vSpec.preampRailV)
                 : eng.ch2204.process (sig, gain01, fourStage, brightMod, bass01, mid01, treb01, vSpec.preampRailV);
 
             sig = eng.power.process (sig, master, hiCut, tubeType, highVolt, nfbLight);
 
-            if (eqIn)
-                sig = eng.postEq.process (sig, ge7Db, shLo, shHi);
+            // POST EQ Blocks (independent routing!)
+            if (ge7Mode == ValiantGE7::kModePost)
+                sig = eng.ge7.process (sig, ge7Db);
+            if (shelfMode == ValiantShelf666::kModePost)
+                sig = eng.shelf666.process (sig, shLo, shHi);
 
             p[s] = sig * outGain;
         }
